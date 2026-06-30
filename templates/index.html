@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>APO Examiner</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 {
+            color: #2c3e50;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        button {
+            background-color: #2c3e50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #34495e;
+        }
+        button:disabled {
+            background-color: #aaa;
+            cursor: not-allowed;
+        }
+        select {
+            padding: 10px;
+            font-size: 16px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            width: 100%;
+            margin-top: 10px;
+        }
+        input[type="file"] {
+            margin-top: 10px;
+        }
+        .question-box {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 15px;
+        }
+        .question-text {
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+        .option {
+            display: block;
+            padding: 10px;
+            margin-bottom: 8px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .option:hover {
+            background-color: #f0f0f0;
+        }
+        .option.correct {
+            background-color: #d4edda;
+            border-color: #28a745;
+            font-weight: bold;
+        }
+        .option.wrong {
+            background-color: #f8d7da;
+            border-color: #dc3545;
+            font-weight: bold;
+        }
+        .option.disabled {
+            cursor: not-allowed;
+        }
+        .score-text {
+            font-size: 24px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+    </style>
+</head>
+<body>
+    <h1>APO Examiner</h1>
+
+    <div class="section">
+        <h2>Step 1 — Upload Previous Year Papers</h2>
+        <input type="file" id="pdfInput" multiple accept=".pdf">
+    </div>
+
+    <div class="section">
+        <h2>Step 2 — Select Subject</h2>
+        <select id="subject">
+            <option value="BNS">BNS — Bharatiya Nyaya Sanhita</option>
+            <option value="BNSS">BNSS — Bharatiya Nagarik Suraksha Sanhita</option>
+            <option value="BSA">BSA — Bharatiya Sakshya Adhiniyam</option>
+            <option value="IPC">IPC — Indian Penal Code</option>
+            <option value="CrPC">CrPC — Code of Criminal Procedure</option>
+        </select>
+    </div>
+
+    <div class="section">
+        <button onclick="startExam()">Generate MCQs</button>
+    </div>
+
+    <div id="output"></div>
+
+    <script>
+        let allQuestions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let hasAnswered = false;
+
+        async function startExam() {
+            const fileInput = document.getElementById("pdfInput");
+            const subject = document.getElementById("subject").value;
+            const files = fileInput.files;
+
+            if (files.length === 0) {
+                alert("Please upload at least one PDF first.");
+                return;
+            }
+
+            document.getElementById("output").innerHTML = "<p>Reading papers and generating MCQs... this can take 30-40 seconds.</p>";
+
+            const formData = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                formData.append("pdfs", files[i]);
+            }
+            formData.append("subject", subject);
+
+            try {
+                const response = await fetch("/upload", {
+                    method: "POST",
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.error === "no_questions_found") {
+                    document.getElementById("output").innerHTML = `<div class="question-box"><p>${data.message}</p></div>`;
+                    return;
+                }
+
+                displayQuestions(data.questions);
+            } catch (error) {
+                document.getElementById("output").innerHTML = "<p>Something went wrong: " + error + "</p>";
+            }
+        }
+
+        function displayQuestions(questions) {
+            allQuestions = questions;
+            currentQuestionIndex = 0;
+            score = 0;
+            showQuestion();
+        }
+
+        let timerInterval = null;
+let timeLeft = 30;
+
+function showQuestion() {
+    hasAnswered = false;
+    timeLeft = 30;
+    const outputDiv = document.getElementById("output");
+    const q = allQuestions[currentQuestionIndex];
+
+    let optionsHTML = "";
+    q.options.forEach((option, i) => {
+        optionsHTML += `<div class="option" onclick="selectAnswer(${i})" id="option-${i}">${option}</div>`;
+    });
+
+    outputDiv.innerHTML = `
+        <div class="question-box">
+            <div id="timerDisplay" style="font-weight: bold; color: #2c3e50; margin-bottom: 10px;">Time left: 30s</div>
+            <div class="question-text">Q${currentQuestionIndex + 1} of ${allQuestions.length}. ${q.question}</div>
+            ${optionsHTML}
+            <button onclick="nextQuestion()" id="nextBtn" disabled style="margin-top: 15px;">Next</button>
+        </div>
+    `;
+
+    startTimer();
+}
+
+function startTimer() {
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        timeLeft--;
+        const timerDisplay = document.getElementById("timerDisplay");
+        if (timerDisplay) {
+            timerDisplay.innerText = `Time left: ${timeLeft}s`;
+        }
+
+        if (timeLeft <= 0) {
+            clearInterval(timerInterval);
+            timeUp();
+        }
+    }, 1000);
+}
+
+function timeUp() {
+    if (hasAnswered) return;
+    hasAnswered = true;
+
+    const q = allQuestions[currentQuestionIndex];
+    q.options.forEach((option, i) => {
+        const optionDiv = document.getElementById(`option-${i}`);
+        optionDiv.classList.add("disabled");
+        if (option === q.correct_answer) {
+            optionDiv.classList.add("correct");
+        }
+    });
+
+    document.getElementById("timerDisplay").innerText = "Time's up!";
+    document.getElementById("nextBtn").disabled = false;
+}
+
+function selectAnswer(selectedIndex) {
+    if (hasAnswered) return;
+    hasAnswered = true;
+    clearInterval(timerInterval);
+
+            const q = allQuestions[currentQuestionIndex];
+            const selectedOption = q.options[selectedIndex];
+            const isCorrect = selectedOption === q.correct_answer;
+
+            if (isCorrect) {
+                score++;
+            }
+
+            q.options.forEach((option, i) => {
+                const optionDiv = document.getElementById(`option-${i}`);
+                optionDiv.classList.add("disabled");
+
+                if (option === q.correct_answer) {
+                    optionDiv.classList.add("correct");
+                } else if (i === selectedIndex) {
+                    optionDiv.classList.add("wrong");
+                }
+            });
+
+            document.getElementById("nextBtn").disabled = false;
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex < allQuestions.length) {
+                showQuestion();
+            } else {
+                showScoreCard();
+            }
+        }
+
+        function showScoreCard() {
+            const outputDiv = document.getElementById("output");
+            outputDiv.innerHTML = `
+                <div class="question-box">
+                    <div class="score-text">You scored ${score} out of ${allQuestions.length}</div>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>
